@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type CommunityReport } from "../api";
 import { Button, Icon, Logo } from "../components/shared";
 
-export function AdminModerationPage({ logout }: { logout: () => void }) {
+export function AdminModerationPage({ logout, onOpenCoordinator }: { logout: () => void; onOpenCoordinator?: () => void }) {
   const [reports, setReports] = useState<CommunityReport[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
@@ -44,7 +44,7 @@ export function AdminModerationPage({ logout }: { logout: () => void }) {
       <header className="moderation-header">
         <Logo />
         <div><span className="eyebrow">ADMINISTRATION</span><h1>Community moderation</h1><p>Review reports submitted by volunteers.</p></div>
-        <Button variant="secondary" icon="logout" onClick={logout}>Sign out</Button>
+        <div className="moderation-header-actions">{onOpenCoordinator && <Button variant="secondary" onClick={onOpenCoordinator}>Volunteer coordination</Button>}<Button variant="secondary" icon="logout" onClick={logout}>Sign out</Button></div>
       </header>
       <main className="moderation-content">
         <div className="moderation-summary"><div><span className="eyebrow">OPEN REPORTS</span><strong>{reports.length}</strong></div><p>Review the reported content and choose whether to remove the post or dismiss the report.</p><Button variant="secondary" icon="arrow" onClick={() => void loadReports()}>Refresh</Button></div>

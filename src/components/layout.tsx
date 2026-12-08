@@ -12,6 +12,8 @@ import { PostsPage } from "../pages/PostsPage.tsx";
 import { NetworkingPage } from "../pages/NetworkingPage.tsx";
 import { SettingsPage } from "../pages/SettingsPage.tsx";
 import { NotificationsPage } from "../pages/NotificationsPage.tsx";
+import { AboutPage } from "../pages/AboutPage.tsx";
+import { LeaderboardPage } from "../pages/LeaderboardPage.tsx";
 import { useDemoStore } from "./demoStore";
 import { usePortal } from "./portal";
 import { ago } from "../api";
@@ -21,13 +23,14 @@ import { readNavigationState, updateNavigationState } from "./navigationState";
 export function Sidebar({ page, setPage, open, close, logout }: { page: Page; setPage: (p: Page) => void; open: boolean; close: () => void; logout: () => void }) {
   const go = (p: Page) => { setPage(p); close(); };
   const { me } = usePortal();
+  const canViewRankings = me?.profile.status === "Active" && me.profile.role === "Volunteer";
   return (
     <>
       {open && <button className="sidebar-scrim" onClick={close} aria-label="Close navigation" />}
       <aside className={`sidebar ${open ? "sidebar-open" : ""}`}>
         <div className="sidebar-head"><Logo inverse /><button className="icon-btn sidebar-close" onClick={close}><Icon name="x" /></button></div>
         <nav className="nav-list" aria-label="Main navigation">
-          {nav.map((item) => (
+          {nav.filter((item) => item.id !== "leaderboard" || canViewRankings).map((item) => (
             <button key={item.id} className={`nav-item ${page === item.id || page.startsWith(item.id.slice(0, -1)) ? "active" : ""}`} onClick={() => go(item.id)}>
               <Icon name={item.icon} /><span>{item.label}</span>
             </button>
@@ -72,10 +75,13 @@ export function Topbar({ page, setPage, openMenu, onOpenNotification }: { page: 
 }
 
 export function AppShell({ logout }: { logout: () => void }) {
+  const { me } = usePortal();
+  const canViewRankings = me?.profile.status === "Active" && me.profile.role === "Volunteer";
   const [navigation] = useState(readNavigationState);
   const [openedNotificationId, setOpenedNotificationId] = useState<string | null>(null);
   const [notificationViewKey, setNotificationViewKey] = useState(0);
   const [page, setPage] = useState<Page>(() => {
+    if (navigation.page === "leaderboard" && !canViewRankings) return "dashboard";
     if (navigation.page === "project-detail" && !navigation.selected) return "dashboard";
     if (navigation.page === "application-detail" && !navigation.selectedApplicationId) return "applications";
     if (navigation.page === "assignment-detail" && !navigation.selectedAssignmentId) return "assignments";
@@ -107,8 +113,10 @@ export function AppShell({ logout }: { logout: () => void }) {
     case "assignments": content = <AssignmentsPage go={changePage} />; break;
     case "assignment-detail": content = <AssignmentDetailPage go={changePage} />; break;
     case "contributions": content = <ContributionsPage />; break;
+    case "leaderboard": content = canViewRankings ? <LeaderboardPage /> : <DashboardPage go={changePage} />; break;
     case "posts": content = <PostsPage go={changePage} />; break;
     case "networking": content = <NetworkingPage />; break;
+    case "about": content = <AboutPage go={changePage} />; break;
     case "settings": content = <SettingsPage />; break;
     case "notifications": content = <NotificationsPage key={`${notificationViewKey}-${openedNotificationId ?? "inbox"}`} initialNotificationId={openedNotificationId} />; break;
   }

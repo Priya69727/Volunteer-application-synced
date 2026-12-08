@@ -46,13 +46,13 @@ export function AuthPage({ onLogin, onRegister, notice = "" }: { onLogin: (email
           {view === "login" && <><span className="auth-kicker">VOLUNTEER PORTAL</span><h2>Welcome back</h2><p>Sign in with your Hope Foundation account.</p>
             <AuthField label="Email address" name="email" placeholder="you@example.com" type="email" />
             <AuthField label="Password" name="password" placeholder="Enter your password" type={showPassword ? "text" : "password"} action={<button type="button" onClick={() => setShowPassword(!showPassword)}>{showPassword ? "Hide" : "Show"}</button>} />
-            <div className="auth-options"><label><input name="remember" type="checkbox" />Remember me</label><button type="button" onClick={() => setView("forgot")}>Forgot password?</button></div>
+            <div className="auth-options"><button type="button" onClick={() => setView("forgot")}>Forgot password?</button></div>
             <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button><div className="auth-switch">New to Hope Foundation? <button type="button" onClick={() => setView("register")}>Create an account</button></div>
           </>}
           {view === "register" && <><span className="auth-kicker">JOIN OUR COMMUNITY</span><h2>Create your account</h2><p>Start your volunteering journey in just a few steps.</p>
             <div className="auth-two"><AuthField label="Full name" name="fullName" placeholder="Your full name" /><AuthField label="Phone number" name="phone" placeholder="+91 00000 00000" /></div>
             <AuthField label="Email address" name="email" placeholder="you@example.com" type="email" /><AuthField label="Location" name="location" placeholder="City, State" />
-            <div className="auth-two"><AuthField label="Password" name="password" minLength={12} placeholder="12+ characters" type="password" /><AuthField label="Confirm password" name="confirmPassword" minLength={8} placeholder="Repeat password" type="password" /></div>
+            <div className="auth-two"><AuthField label="Password" name="password" minLength={12} placeholder="12+ characters" type="password" /><AuthField label="Confirm password" name="confirmPassword" minLength={12} placeholder="Repeat password" type="password" /></div>
             <label className="terms"><input required type="checkbox" />I agree to the <button type="button" onClick={() => setLegalView(legalView === "terms" ? "" : "terms")}>Terms</button> and <button type="button" onClick={() => setLegalView(legalView === "privacy" ? "" : "privacy")}>Privacy Policy</button>.</label>
             {legalView && <p className="form-notice">{legalView === "terms" ? "Volunteer respectfully, follow organiser guidance, and attend only the activities you have accepted." : "Your profile and activity are stored securely in the Hope Foundation system so staff can coordinate your volunteering."}</p>}
             <Button type="submit" disabled={busy}>{busy ? "Creating account…" : "Create account"}</Button><div className="auth-switch">Already have an account? <button type="button" onClick={() => setView("login")}>Sign in</button></div>

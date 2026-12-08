@@ -11,8 +11,10 @@ export type Page =
   | "assignments"
   | "assignment-detail"
   | "contributions"
+  | "leaderboard"
   | "posts"
   | "networking"
+  | "about"
   | "settings"
   | "notifications";
 
@@ -20,7 +22,8 @@ export type IconName =
   | "home" | "user" | "folder" | "calendar" | "file" | "clipboard" | "clock"
   | "message" | "users" | "settings" | "logout" | "bell" | "search" | "menu"
   | "chevron" | "arrow" | "map" | "check" | "heart" | "share" | "plus"
-  | "filter" | "briefcase" | "sparkle" | "x" | "edit" | "shield" | "camera";
+  | "filter" | "briefcase" | "sparkle" | "x" | "edit" | "shield" | "camera"
+  | "trophy" | "download" | "refresh";
 
 export type AuthView = "login" | "register" | "forgot" | "reset";
 
@@ -43,8 +46,10 @@ export const nav: { id: Page; label: string; icon: IconName }[] = [
   { id: "applications", label: "My Applications", icon: "file" },
   { id: "assignments", label: "My Assignments", icon: "clipboard" },
   { id: "contributions", label: "My Contributions", icon: "clock" },
+  { id: "leaderboard", label: "Rankings", icon: "trophy" },
   { id: "posts", label: "Posts", icon: "message" },
   { id: "networking", label: "Networking", icon: "users" },
+  { id: "about", label: "About Hope", icon: "heart" },
 ];
 
 export const pageTitles: Record<Page, string> = {
@@ -58,8 +63,10 @@ export const pageTitles: Record<Page, string> = {
   assignments: "My Assignments",
   "assignment-detail": "Assignment Details",
   contributions: "My Contributions",
+  leaderboard: "Volunteer Rankings",
   posts: "Community",
   networking: "Networking",
+  about: "About Hope Foundation",
   settings: "Settings",
   notifications: "Notifications",
 };
@@ -94,6 +101,9 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
     edit: <><path d="m14 5 5 5L8 21H3v-5zM16 3l5 5"/></>,
     shield: <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/>,
     camera: <><path d="M4 7h4l2-3h4l2 3h4v13H4z"/><circle cx="12" cy="13" r="3"/></>,
+    trophy: <><path d="M8 21h8M12 17v4M7 4h10v4a5 5 0 0 1-10 0z"/><path d="M7 6H4v2a4 4 0 0 0 4 4M17 6h3v2a4 4 0 0 1-4 4"/></>,
+    download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5M12 15V3"/></>,
+    refresh: <><path d="M20 7v5h-5"/><path d="M4.9 9a7.5 7.5 0 0 1 12.4-3L20 12M4 17v-5h5"/><path d="M19.1 15a7.5 7.5 0 0 1-12.4 3L4 12"/></>,
   };
 
   return (

@@ -6,17 +6,38 @@ volunteer does in the portal is visible to staff in the admin app and vice versa
 """
 from datetime import date, datetime, timezone
 from typing import Any, Literal
+from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from app.dependencies import CurrentUser, DbSession
+from app.limiter import limiter
 
 router = APIRouter(prefix="/api/portal", tags=["volunteer portal"])
 PORTAL_ROLES = {"Member", "Volunteer"}
 OPEN_APPLICATION = ("New", "Applied", "Under Review", "Approved")
 DISPLAY_STATUS = {"New": "Pending", "Applied": "Pending", "Under Review": "Under review", "Approved": "Approved", "Rejected": "Rejected"}
+AVAILABILITY_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+AVAILABILITY_TIMES = ("Morning", "Afternoon", "Evening")
+AVAILABILITY_SLOTS = tuple(f"{day}-{time}" for day in AVAILABILITY_DAYS for time in AVAILABILITY_TIMES)
+DAY_ALIASES = {**{day: day for day in AVAILABILITY_DAYS}, **dict(zip(("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"), AVAILABILITY_DAYS))}
+
+
+def _normalize_availability(value: str) -> str:
+    slots = {slot.strip() for slot in value.split(",") if slot.strip()}
+    invalid = slots.difference(AVAILABILITY_SLOTS)
+    if invalid:
+        raise HTTPException(422, f"Invalid availability slot(s): {', '.join(sorted(invalid))}.")
+    return ", ".join(slot for slot in AVAILABILITY_SLOTS if slot in slots)
+
+
+def _legacy_availability(unavailable_days: list[str] | None) -> str:
+    unavailable = {DAY_ALIASES[day] for day in unavailable_days or [] if day in DAY_ALIASES}
+    if not unavailable:
+        return ""
+    return ", ".join(slot for slot in AVAILABILITY_SLOTS if slot.split("-", 1)[0] not in unavailable)
 
 
 def _guard(user) -> None:
@@ -58,10 +79,11 @@ def _sync_role(db, user, profile) -> None:
 
 
 def _profile_json(p, user) -> dict:
+    availability = p.get("availability") or _legacy_availability(p.get("unavailable_days"))
     return {
         "id": str(p["id"]), "fullName": p["full_name"], "email": p["email"] or user.email, "phone": p["phone"] or "",
         "location": p.get("city") or "", "about": p.get("about") or "", "skills": list(p["skills"] or []),
-        "unavailableDays": list(p.get("unavailable_days") or []), "communityVisible": bool(p.get("community_visible", True)),
+        "availability": _normalize_availability(availability), "communityVisible": bool(p.get("community_visible", True)),
         "status": p["status"], "joinedOn": _iso(p["joined_on"]), "role": user.role,
     }
 
@@ -108,6 +130,7 @@ class ProfileUpdate(BaseModel):
     location: str | None = Field(default=None, max_length=120)
     about: str | None = Field(default=None, max_length=1000)
     skills: list[str] | None = None
+    availability: str | None = Field(default=None, max_length=1000)
     unavailable_days: list[str] | None = Field(default=None, alias="unavailableDays")
     community_visible: bool | None = Field(default=None, alias="communityVisible")
     model_config = {"populate_by_name": True}
@@ -119,9 +142,17 @@ def update_me(body: ProfileUpdate, user: CurrentUser, db: DbSession):
     p = _profile(db, user)
     if not p:
         raise HTTPException(404, "No volunteer profile for this account.")
+    if body.about is not None:
+        about_lines = [line.strip() for line in body.about.splitlines() if line.strip()]
+        if len(about_lines) < 4:
+            raise HTTPException(400, "About Me is required and must contain at least 4 lines.")
+    availability = body.availability
+    if availability is None and body.unavailable_days is not None:
+        availability = _legacy_availability(body.unavailable_days)
     columns = {"full_name": body.full_name, "phone": body.phone, "city": body.location, "about": body.about,
                "skills": [s.strip() for s in body.skills if s.strip()][:40] if body.skills is not None else None,
-               "unavailable_days": body.unavailable_days, "community_visible": body.community_visible}
+               "availability": _normalize_availability(availability) if availability is not None else None,
+               "community_visible": body.community_visible}
     values = {k: v for k, v in columns.items() if v is not None}
     if values:
         sets = ", ".join(f"{k} = :{k}" for k in values)
@@ -285,6 +316,183 @@ def assignments(user: CurrentUser, db: DbSession):
                       "startsAt": _iso(r["event_starts"]), "endsAt": _iso(r["event_ends"]), "location": place, "status": r["status"], "group": group,
                       "contactName": r["manager_name"] or r["organizer"] or "Hope Foundation", "contactEmail": r["manager_email"]})
     return {"items": items}
+
+
+@router.get("/leaderboard")
+def leaderboard(user: CurrentUser, db: DbSession, response: Response):
+    _guard(user)
+    profile = _profile(db, user, create=False)
+    if not profile:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Active volunteer access is required.")
+    _sync_role(db, user, profile)
+    if profile["status"] != "Active" or user.role != "Volunteer":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Active volunteer access is required.")
+    response.headers["Cache-Control"] = "private, no-store"
+
+    rows = db.execute(
+        text(
+            """
+            WITH participation AS (
+                SELECT profile.id, profile.full_name, profile.city,
+                       COUNT(DISTINCT CASE
+                           WHEN attendance.status IN ('Present', 'Late') AND attendance.assignment_kind = 'Project'
+                           THEN COALESCE(assignment.project_id::text, attendance.target_label)
+                       END) AS projects,
+                       COUNT(DISTINCT CASE
+                           WHEN attendance.status IN ('Present', 'Late') AND attendance.assignment_kind = 'Event'
+                           THEN COALESCE(assignment.event_id::text, attendance.target_label)
+                       END) AS events
+                FROM volunteer_profiles profile
+                LEFT JOIN volunteer_attendance attendance ON attendance.volunteer_id = profile.id
+                LEFT JOIN volunteer_assignments assignment ON assignment.id = attendance.assignment_id
+                WHERE profile.status = 'Active'
+                GROUP BY profile.id, profile.full_name, profile.city
+            )
+            SELECT id, full_name, city, projects, events
+            FROM participation
+            ORDER BY (projects * 120 + events * 80) DESC, full_name ASC, id ASC
+            """
+        )
+    ).mappings().all()
+
+    items = []
+    my_rank = None
+    for rank, row in enumerate(rows, start=1):
+        projects = int(row["projects"])
+        events = int(row["events"])
+        items.append(
+            {
+                "id": str(row["id"]),
+                "name": row["full_name"],
+                "location": row["city"] or "",
+                "projects": projects,
+                "events": events,
+                "points": projects * 120 + events * 80,
+                "rank": rank,
+            }
+        )
+        if row["id"] == profile["id"]:
+            my_rank = rank
+    return {"items": items, "myRank": my_rank}
+
+
+class AssignmentFeedbackCreate(BaseModel):
+    assignment_id: UUID = Field(alias="assignmentId")
+    rating: int = Field(ge=1, le=5)
+    communication: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=1000)
+    model_config = {"populate_by_name": True}
+
+
+@router.post("/feedback", status_code=status.HTTP_201_CREATED)
+@limiter.limit("10/minute")
+def submit_assignment_feedback(request: Request, body: AssignmentFeedbackCreate, db: DbSession):
+    assignment = db.execute(
+        text(
+            """SELECT assignment.id
+               FROM volunteer_assignments assignment
+               JOIN volunteer_profiles profile ON profile.id = assignment.volunteer_id
+               WHERE assignment.id = :id
+                 AND assignment.assignment_kind IN ('Event', 'Project')
+                 AND assignment.status <> 'Cancelled'
+                 AND profile.status = 'Active'"""
+        ),
+        {"id": body.assignment_id},
+    ).mappings().first()
+    if not assignment:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This feedback link is no longer available.")
+    row = db.execute(
+        text(
+            """INSERT INTO volunteer_assignment_feedback (assignment_id, rating, communication, comment)
+               VALUES (:assignment_id, :rating, :communication, :comment)
+               RETURNING id, submitted_at"""
+        ),
+        {
+            "assignment_id": body.assignment_id,
+            "rating": body.rating,
+            "communication": body.communication,
+            "comment": body.comment.strip(),
+        },
+    ).mappings().one()
+    db.commit()
+    return {"id": str(row["id"]), "submittedAt": _iso(row["submitted_at"])}
+
+
+@router.get("/feedback/{assignment_id}")
+@limiter.limit("30/minute")
+def assignment_feedback_context(request: Request, assignment_id: UUID, db: DbSession, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    row = db.execute(
+        text(
+            """SELECT profile.full_name AS volunteer_name,
+                      COALESCE(a.target_label, ev.title, pr.name, 'Project or event') AS activity_title
+               FROM volunteer_assignments a
+               JOIN volunteer_profiles profile ON profile.id = a.volunteer_id
+               LEFT JOIN events ev ON ev.id = a.event_id
+               LEFT JOIN projects pr ON pr.id = a.project_id
+               WHERE a.id = :id
+                 AND a.assignment_kind IN ('Event', 'Project')
+                 AND a.status <> 'Cancelled'
+                 AND profile.status = 'Active'"""
+        ),
+        {"id": assignment_id},
+    ).mappings().first()
+    if not row:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This volunteer assessment link is no longer available.")
+    return {"volunteerName": row["volunteer_name"], "activityTitle": row["activity_title"]}
+
+
+@router.get("/assignments/{assignment_id}/feedback")
+def assignment_feedback(assignment_id: UUID, user: CurrentUser, db: DbSession, response: Response):
+    _guard(user)
+    profile = _profile(db, user, create=False)
+    if not profile:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Active volunteer access is required.")
+    _sync_role(db, user, profile)
+    if profile["status"] != "Active" or user.role != "Volunteer":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Active volunteer access is required.")
+    response.headers["Cache-Control"] = "private, no-store"
+    assignment = db.execute(
+        text(
+            """SELECT id FROM volunteer_assignments
+               WHERE id = :id AND volunteer_id = :volunteer_id
+                 AND assignment_kind IN ('Event', 'Project')"""
+        ),
+        {"id": assignment_id, "volunteer_id": profile["id"]},
+    ).mappings().first()
+    if not assignment:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project or event assignment not found.")
+
+    summary = db.execute(
+        text(
+            """SELECT COUNT(*) AS count, AVG((rating + communication)::numeric / 2) AS average
+               FROM volunteer_assignment_feedback WHERE assignment_id = :id"""
+        ),
+        {"id": assignment_id},
+    ).mappings().one()
+    rows = db.execute(
+        text(
+            """SELECT id, rating, communication, comment, submitted_at
+               FROM volunteer_assignment_feedback
+               WHERE assignment_id = :id
+               ORDER BY submitted_at DESC LIMIT 100"""
+        ),
+        {"id": assignment_id},
+    ).mappings().all()
+    return {
+        "items": [
+            {
+                "id": str(row["id"]),
+                "rating": row["rating"],
+                "communication": row["communication"],
+                "comment": row["comment"],
+                "submittedAt": _iso(row["submitted_at"]),
+            }
+            for row in rows
+        ],
+        "count": summary["count"],
+        "average": float(summary["average"]) if summary["average"] is not None else None,
+    }
 
 
 @router.get("/contributions")

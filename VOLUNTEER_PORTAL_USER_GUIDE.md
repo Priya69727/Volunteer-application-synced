@@ -36,7 +36,7 @@ Only one process can listen on port 8000 at a time. If the command reports that 
 - **Sign in:** Use an existing Hope Foundation account.
 - **Create an account:** Enter your name, phone, email, location, and password, confirm the password, and accept the Terms and Privacy Policy. New registrations begin as `Member`; the volunteer team must approve them before they become active Volunteers.
 - **Forgot password:** The portal does not reset passwords itself. Contact a volunteer coordinator or administrator.
-- **Supported roles:** `Member` and `Volunteer` accounts open the volunteer workspace. An `Admin` account opens a moderation-only workspace. Other administrative roles should use the main NGO Management System.
+- **Supported roles:** `Member` and `Volunteer` accounts open the volunteer workspace. `Admin`, `Project Manager`, and `Staff` accounts can open the coordination workspace; Admins can also switch to community moderation. Other administrative roles should use the main NGO Management System.
 
 #### Sign-in screen
 
@@ -57,17 +57,18 @@ The left sidebar links to:
 5. My Applications
 6. My Assignments
 7. My Contributions
-8. Posts
-9. Networking
-10. Settings
-11. Logout
+8. Rankings
+9. Posts
+10. Networking
+11. About Hope
+12. Settings
+13. Logout
 
 The bottom of the sidebar also shows the volunteer’s recorded impact hours. On narrow screens, the sidebar opens from the menu button and can be dismissed.
 
 ### Top bar
 
 - **Breadcrumb/title:** Shows the current section.
-- **Search opportunities:** Enter a query and press Enter to open Projects with that query applied.
 - **Notifications bell:** Shows an unread indicator and a short list of recent notification titles and times. Open an item or choose **View all** to read the full message.
 - **Profile shortcut:** Opens My Profile and shows the volunteer’s name and status.
 
@@ -78,12 +79,13 @@ The bottom of the sidebar also shows the volunteer’s recorded impact hours. On
 The dashboard is a summary of the volunteer’s current activity:
 
 - **Welcome card:** Shows the current date and a shortcut to browse opportunities.
-- **Up Next:** Shows the next non-completed assignment, including its date, time/location when available, and a link to the assignment details. If there are no assignments, it explains how to get started.
+- **Your next shift / next step:** Shows the nearest upcoming assignment and provides **View details** and **Add to calendar** (`.ics`). If no shift is scheduled, it links to a pending application or profile completion.
 - **Summary cards:** Upcoming assignments, active applications, current assignments, volunteer hours, and related counts.
 - **Open opportunities:** Previews available projects and events. **View all** opens Projects.
 - **My applications:** Shows recent applications and opens their tracking details.
 - **Your impact:** Summarizes total hours and distinct projects/events, with a shortcut to My Contributions.
 - **Your community:** Links to Networking.
+- **Milestones:** Previews badges earned for verified shifts, projects, events, and hours.
 
 Dashboard figures come from the backend and reflect the signed-in volunteer’s records.
 
@@ -98,7 +100,7 @@ My Profile combines personal details, volunteering history, and community activi
 - **My Posts:** Shows posts authored by the signed-in volunteer profile. Select a post to open the post viewer; **Open community** goes to Posts.
 - **My Connections:** Lists accepted connections from Networking. **Find volunteers** opens Networking. Connections are stored by the backend.
 - **Skills:** Add skills and remove them while editing.
-- **Availability:** Select weekdays to mark them unavailable or available.
+- **Availability:** In Edit Profile, select the weekday/time slots when you are available (Morning, Afternoon, Evening). These selections sync to the main app, where they are displayed read-only.
 - **Volunteer history:** Previews recorded opportunities, roles, dates, and hours; **View all** opens My Contributions.
 
 ### Projects and Events
@@ -134,6 +136,12 @@ Assignments are grouped under **Current**, **Upcoming**, and **Completed**, with
 
 Open an assignment for its schedule, responsibilities, and contact information. **View instructions** expands day-of instructions when supplied. If a coordinator email is available, **Send message** opens the device’s email application.
 
+New assignments can be accepted or declined from the assignment details. The coordinator workspace shows assignments still awaiting a response. For a capacity-limited event that is full, join its waitlist from the event page; coordinators see the queue in join order and contact volunteers when a place may open.
+
+Use **Message your coordinator** on an assignment to ask a question or share a scheduling concern. Coordinators can reply there and post general improvement updates. These conversations are separate from attendee assessments.
+
+For project and event assignments, the detail page includes a QR code attendees can scan to assess the volunteer who supported them. The form names that volunteer and activity. Responses are anonymous and visible only to the active volunteer linked to that QR code.
+
 ### My Contributions
 
 The contribution screen summarizes hours recorded by the organization:
@@ -142,9 +150,27 @@ The contribution screen summarizes hours recorded by the organization:
 - Monthly hours chart.
 - Pie chart and legend breaking recorded hours down by activity type.
 - Top activity highlight.
+- A six-entry impact timeline of recent verified attendance.
+- Participation badges, hour milestones, and coordinator-issued recognition.
+- Certificates issued in the main Hope Foundation app, available to preview and download here using the same issue date, certificate number, and verified service hours.
 - Contribution history table with date, opportunity, role, hours, and attendance status.
 
 These figures depend on attendance and contribution records entered by staff. If hours have not been recorded, the charts and history show an empty state.
+
+The portal does not create a separate, self-issued certificate. Coordinators issue certificates and recognition in the main app; those records are shared with the portal and can be opened from **Certificates & recognition**.
+
+### Rankings
+
+The volunteer leaderboard recognizes verified participation across the active volunteer community:
+
+- Each distinct project with recorded attendance earns 120 points.
+- Each distinct event with recorded attendance earns 80 points.
+- Only `Present` and `Late` attendance records count; each distinct project or event counts once, even if it has multiple attendance records.
+- Volunteer tiers progress from Seedling to Contributor, Changemaker, and Hope Champion. Rankings are visible only to active volunteers.
+
+### Attendee feedback
+
+Open a project or event assignment and display its QR code at the activity. Attendees see the assigned volunteer’s name, then rate their helpfulness and communication and optionally leave a comment; they do not need to sign in. After submitting, they see a thank-you confirmation. Assessments are stored in the Hope Foundation database. Only the active volunteer linked to that assignment can view the private rating summary and recent comments in the assignment details, and can contact the coordinator from that page.
 
 ### Posts (Community)
 
@@ -180,10 +206,11 @@ Settings is arranged around a title/save area, a preferences banner, section nav
 
 - **Account:** Review account information. Use **Edit** to enable the editable name, phone, and location fields; email is read-only. Use **Save changes** to submit profile changes.
 - **Security:** Explains that password changes are handled by a coordinator or administrator.
-- **Notifications:** Toggle application updates, assignment notifications, event reminders, and community notifications.
+- **Notifications:** Choose which application, assignment, reminder, and community updates appear in the in-app inbox. Set reminders for the day before, an hour before, or both.
+- **Channels:** Keep updates in the in-app inbox and/or enable browser alerts. Browser permission is requested when enabled; alerts appear while the portal is open.
 - **Privacy:** Toggle profile visibility in volunteer search and sharing skills with organisers.
 - **Update your preferences:** Opens the Notifications settings tab.
-- **Save changes:** Saves editable profile fields. Notification and privacy toggles are stored locally in this browser.
+- **Save changes:** Saves editable profile fields. Notification preferences are saved to your volunteer account; the “Share skills with organisers” preference remains local to this browser.
 
 ### Notifications
 
@@ -195,7 +222,7 @@ Notifications uses an inbox layout:
 - Mark one item as read/unread, or use **Mark all as read**.
 - The top-bar bell shows whether unread notifications exist.
 
-Application, assignment and contribution notifications are derived from backend records. Likes, comments and connection activity are stored in `community_notifications`; read/unread state for those notifications is synchronized with the backend. The local read state for non-community status updates remains browser-specific.
+Application, assignment and contribution notifications are derived from backend records. Upcoming assignment reminders are added to the inbox based on your saved timing preference. Likes, comments and connection activity are stored in `community_notifications`; read/unread state for those notifications is synchronized with the backend. The local read state for non-community updates remains browser-specific. Browser alerts do not require a separate email or push service, but they only appear while the portal is open.
 
 ### Administrator moderation
 
@@ -207,11 +234,16 @@ Signing in with an `Admin` account opens a moderation-only page rather than the 
 
 Only the backend’s `Admin` role can load or resolve the moderation queue.
 
+### Coordinator workspace
+
+`Admin`, `Project Manager`, and `Staff` accounts can review pending assignment confirmations, respond to volunteer questions, see event waitlists, and share general improvement updates. Admins can switch between this workspace and community moderation. Attendee assessment responses are not available in the coordinator workspace.
+
 ## Data storage and sync
 
 | Information | Where it is stored | Behavior |
 |---|---|---|
 | Sign-in, account profile, opportunities, applications, assignments, contributions | Hope Foundation API and database | Shared with the main system |
+| Volunteer rankings and volunteer assessments | Hope Foundation API and database | Rankings use verified attendance; responses are visible only to the active volunteer linked to the assignment QR |
 | Posts, images, comments, likes, connection requests, accepted connections, reports and social notifications | Hope Foundation API and database | Shared across users and devices; hidden posts remain available to moderation records |
 | Volunteer directory | `volunteer_profiles` through the community API | Active, account-linked profiles only; private contact fields are not returned |
 | Profile avatar and notification/privacy preference toggles | Browser `localStorage` | Local to this browser; avatar upload and preference synchronization are not implemented yet |
@@ -219,7 +251,7 @@ Only the backend’s `Admin` role can load or resolve the moderation queue.
 | Non-community notification read/unread state | Browser `localStorage` | Local to this browser |
 | Navigation selection and search | Browser navigation state | Used to restore the current section/query |
 
-Clearing browser site data removes local-only preferences and the profile avatar, but does not remove server-backed community activity or volunteer records.
+Clearing browser site data removes local-only preferences, notification read state, and the profile avatar, but does not remove server-backed notification choices, community activity, or volunteer records.
 
 ## Responsive behavior and accessibility
 

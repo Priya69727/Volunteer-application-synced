@@ -100,7 +100,7 @@ The portal reads from and writes to the **same** PostgreSQL tables as the admin 
 |---|---|---|
 | `users` | `id`, `full_name`, `email`, `role` (via auth session) | `full_name` (when profile name is changed), `role` (auto-promoted Member → Volunteer) |
 | `user_sessions` | Validates the `ngo_session` JWT cookie | New row on login, deleted on logout |
-| `volunteer_profiles` | `full_name`, `email`, `phone`, `city`, `about`, `skills`, `unavailable_days`, `status`, `joined_on` | Creates row on first login; updates `phone`, `city`, `about`, `skills`, `unavailable_days` |
+| `volunteer_profiles` | `full_name`, `email`, `phone`, `city`, `about`, `skills`, `availability`, `status`, `joined_on` | Creates row on first login; updates `phone`, `city`, `about`, `skills`, and the shared weekday/time availability value |
 | `volunteer_applications` | All applications for this user (by `user_id` or email match) | Inserts new application row; deletes (withdraws) pending ones |
 | `volunteer_assignments` | All assignments where `volunteer_id` matches the volunteer profile | Read-only; staff write these in the admin app |
 | `volunteer_attendance` | Hours, dates, status per attendance record | Read-only; staff write these in the admin app |
@@ -116,7 +116,7 @@ The portal reads from and writes to the **same** PostgreSQL tables as the admin 
 | `volunteer_applications` | `target_id` (uuid) | ID of the specific project or event |
 | `volunteer_applications` | `target_label` (text) | Display name of the opportunity (denormalised for speed) |
 | `volunteer_profiles` | `about` (text) | Free-text bio, editable from the portal |
-| `volunteer_profiles` | `unavailable_days` (text[]) | Days of the week the volunteer is unavailable |
+| `volunteer_profiles` | `availability` (text) | Comma-separated weekday/time slots such as `Sat-Morning, Sun-Afternoon`, shared with the main app |
 
 ---
 
@@ -159,7 +159,7 @@ api.notifications()   → derived from recent DB status changes
 
 ### 5.4 Profile Auto-Save
 
-Skills and availability day changes trigger a **1200ms debounced auto-save** (no button press needed). Name, phone, location, and about require clicking "Save profile" or "Save changes". Both paths call `api.updateProfile()` → `PATCH /api/portal/me`.
+Skills and availability slot changes trigger a **1200ms debounced auto-save** (no button press needed). Name, phone, location, and about require clicking "Save profile" or "Save changes". Both paths call `api.updateProfile()` → `PATCH /api/portal/me`.
 
 ---
 
@@ -220,7 +220,7 @@ Global CSS. Contains `@import 'tailwindcss'` (Tailwind v4 entry point), all comp
 - Polls the backend every 60 seconds via `setInterval`.
 - If a `401` is returned, calls `logout()` automatically (session expired).
 - `saveProfile()`: diffs the current profile against the last-synced snapshot. Only calls `PATCH /api/portal/me` if something actually changed.
-- Debounced auto-save: skills and `unavailableDays` changes trigger a 1200ms timer to call `saveProfile()`.
+- Debounced auto-save: skills and availability slot changes trigger a 1200ms timer to call `saveProfile()`.
 - `usePortal()` hook: gives any child component access to `me`, `opportunities`, `applications`, `assignments`, `contributions`, `notifications`, `readIds`, `markRead`, `reload`, `selected`, `select`, `selectedApplicationId`, `selectedAssignmentId`, `saveProfile`.
 
 ---
@@ -340,68 +340,22 @@ Four tabs: Account, Security, Notifications, Privacy.
 
 ---
 
-## 7. Backend Patch — File-by-File Breakdown
+## 7. Backend Integration and Sync
 
-### `backend-patch/app/api/portal.py` → copied to `ngo/backend/app/api/portal.py`
+The Hope Foundation main backend is the source of truth for portal records and role checks. The portal and main app
+share the same database, session cookie, volunteer profiles, assignments, attendance, and recognition records.
+`backend-patch/` contains reference files for alternate backend checkouts; it must not be copied over the main backend.
 
-The entire new API surface for the volunteer portal. A FastAPI `APIRouter` with prefix `/api/portal`.
+The active development database is at Alembic revision `0026_engagement_workflow`. The portal migration chain adds
+private attendee assessments, notification preferences, assignment responses, waitlists, and coordinator follow-up.
+Restart the API after backend code changes; this development server does not auto-reload.
 
-| Function | Method + Path | Description |
-|---|---|---|
-| `me()` | `GET /api/portal/me` | Returns `{ profile, stats }`. Finds or creates the volunteer profile. Auto-promotes Member → Volunteer if profile is Active. |
-| `update_me()` | `PATCH /api/portal/me` | Updates `volunteer_profiles` and optionally `users.full_name`. |
-| `opportunities()` | `GET /api/portal/opportunities` | Returns live projects (Active/Upcoming) and/or events (Scheduled, not in the past). |
-| `opportunity()` | `GET /api/portal/opportunities/{kind}/{id}` | Single opportunity card + the user's existing application if any. |
-| `apply()` | `POST /api/portal/applications` | Creates a `volunteer_applications` row. Checks for duplicates (409 if already applied). |
-| `applications()` | `GET /api/portal/applications` | Lists all applications for this user (by `user_id` OR email match for pre-portal records). |
-| `withdraw()` | `DELETE /api/portal/applications/{id}` | Deletes only if status is `New` or `Applied`. |
-| `assignments()` | `GET /api/portal/assignments` | Joins `volunteer_assignments` with `projects` and `events`. Groups as Current/Upcoming/Completed. |
-| `contributions()` | `GET /api/portal/contributions` | Reads `volunteer_attendance`. Returns item list, monthly totals, and kind breakdown. |
-| `notifications()` | `GET /api/portal/notifications` | Derived from application status changes, new assignments, and attendance records. No separate notification table. |
+Certificates are generated from the main app's `volunteer_recognitions` records. The portal receives each record's ID,
+title, and issue date and uses the same volunteer name, verified service hours, certificate number, issue date, logo,
+and certificate wording. Both apps count only `Present` and `Late` attendance hours for the certificate total.
 
-**Key internal helpers:**
-
-- `_guard(user)`: checks role is in `PORTAL_ROLES`, raises 403 if not.
-- `_profile(db, user, create)`: finds volunteer profile by `user_id`, falls back to email match (handles staff-created profiles), optionally creates one on first login.
-- `_sync_role(db, user, profile)`: if `profile.status == "Active"` and `user.role == "Member"`, upgrades the user's role to `"Volunteer"` automatically.
-- `_profile_json(p, user)`: serialises a profile DB row to the API JSON shape, camelCasing field names.
-
----
-
-### `backend-patch/app/config.py` → replaces `ngo/backend/app/config.py`
-
-Adds one new field to the Pydantic settings model:
-
-```python
-portal_origins: str = "http://localhost:5175,http://127.0.0.1:5175"
-```
-
-This is consumed by `main.py` to build the CORS `ALLOWED_ORIGINS` set.
-
----
-
-### `backend-patch/app/main.py` → replaces `ngo/backend/app/main.py`
-
-Two changes from the original:
-
-1. **Imports and registers** `portal_router`:
-   ```python
-   from app.api.portal import router as portal_router
-   ...
-   app.include_router(portal_router)
-   ```
-
-2. **Expands CORS origins** to include portal origins:
-   ```python
-   ALLOWED_ORIGINS = {settings.app_origin, *[o.strip() for o in settings.portal_origins.split(",") if o.strip()]}
-   ```
-   Also adds the `localhost` ↔ `127.0.0.1` swap for development convenience.
-
----
-
-### `backend-patch/alembic/versions/0005_volunteer_portal.py` → copied to `ngo/backend/alembic/versions/`
-
-Database migration that adds the new columns needed by the portal (described in Section 4 above). Chain: `0004_proposals_events` → `0005_volunteer_portal`. Uses `IF NOT EXISTS` so it is safe to run multiple times.
+Attendee assessment responses remain restricted to the active volunteer assigned to the QR code. Coordinator overview,
+assignment messages, and general improvement updates do not return attendee assessment data.
 
 ---
 
@@ -416,7 +370,7 @@ Database migration that adds the new columns needed by the portal (described in 
 | `POST` | `/api/auth/logout` | Yes — logout |
 | `GET` | `/api/auth/me` | Yes — session check on app load |
 
-### Portal endpoints (new)
+### Portal endpoints
 
 | Method | Path | Description |
 |---|---|---|
@@ -428,10 +382,25 @@ Database migration that adds the new columns needed by the portal (described in 
 | `GET` | `/api/portal/applications` | My applications |
 | `DELETE` | `/api/portal/applications/{id}` | Withdraw |
 | `GET` | `/api/portal/assignments` | My assignments |
-| `GET` | `/api/portal/contributions` | My contributions + hours |
+| `PATCH` | `/api/portal/assignments/{id}/response` | Accept or decline an assignment |
+| `GET`, `POST` | `/api/portal/assignments/{id}/messages` | Volunteer assignment conversation |
+| `GET` | `/api/portal/assignments/{id}/updates` | Coordinator-published general improvements |
+| `POST` | `/api/portal/waitlist` | Join a full event's waitlist |
+| `DELETE` | `/api/portal/waitlist/{id}` | Leave an event waitlist |
+| `GET` | `/api/portal/contributions` | Attendance, verified hours, and shared recognition/certificate metadata |
 | `GET` | `/api/portal/notifications` | Derived notifications |
+| `GET`, `PATCH` | `/api/portal/notification-preferences` | Persist notification and reminder preferences |
+| `GET` | `/api/portal/leaderboard` | Active volunteer rankings |
+| `GET` | `/api/portal/feedback/{assignment_id}` | Public attendee QR form context |
+| `POST` | `/api/portal/feedback` | Public anonymous attendee assessment submission |
+| `GET` | `/api/portal/assignments/{id}/feedback` | Private assessment summary for the assigned volunteer |
+| `GET` | `/api/portal/coordinator/overview` | Pending confirmations, conversations, and waitlist entries |
+| `GET`, `POST` | `/api/portal/coordinator/assignments/{id}/messages` | Coordinator assignment conversation |
+| `POST` | `/api/portal/coordinator/assignments/{id}/updates` | Publish an improvement update to the assigned volunteer |
 
-All portal endpoints require an active `ngo_session` cookie and the user's role must be in `PORTAL_ROLES`.
+Public QR-context and assessment-submission routes do not require a login. Volunteer endpoints require the active
+`ngo_session` cookie and the appropriate volunteer role. Coordinator endpoints require `Admin`, `Project Manager`, or
+`Staff`; the assessment-read endpoint remains volunteer-only.
 
 ---
 

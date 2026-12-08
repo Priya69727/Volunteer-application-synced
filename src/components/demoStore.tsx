@@ -17,7 +17,7 @@ export type DemoData = {
   };
   notificationRead: boolean[];
   notificationPreferences: boolean[];
-  unavailableDays: string[];
+  availability: string[];
   privacyPreferences: boolean[];
 };
 
@@ -36,7 +36,7 @@ const initialData: DemoData = {
   },
   notificationRead: [false, false, false, false],
   notificationPreferences: [true, true, true, false],
-  unavailableDays: [],
+  availability: [],
   privacyPreferences: [true, false],
 };
 

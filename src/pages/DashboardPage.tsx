@@ -1,6 +1,57 @@
 import { Avatar, Button, Icon, OpportunityCard, SectionTitle, StatCard, Status, cardFor, type Page } from "../components/shared";
 import { usePortal } from "../components/portal";
 import { fmtDate, fmtTime, getProfileCompletion, toneFor } from "../api";
+import { VolunteerMilestones } from "../components/VolunteerMilestones";
+
+function escapeCalendarText(value: string) {
+  return value.replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
+}
+
+function calendarTimestamp(value: string) {
+  return new Date(value).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+}
+
+function downloadAssignmentCalendar(assignment: { id: string; title: string; role: string; responsibilities: string; location: string; startsAt: string | null; endsAt: string | null; startsOn: string | null; endsOn: string | null }) {
+  const dateOnly = !assignment.startsAt && Boolean(assignment.startsOn);
+  const start = assignment.startsAt ?? `${assignment.startsOn}T00:00:00Z`;
+  const startDate = new Date(start);
+  if (Number.isNaN(startDate.getTime())) return;
+  const startValue = dateOnly
+    ? `;VALUE=DATE:${assignment.startsOn!.replace(/-/g, "")}`
+    : `:${calendarTimestamp(start)}`;
+  let endValue: string;
+  if (dateOnly) {
+    const exclusiveEnd = new Date(`${assignment.endsOn ?? assignment.startsOn}T00:00:00Z`);
+    exclusiveEnd.setUTCDate(exclusiveEnd.getUTCDate() + 1);
+    endValue = `;VALUE=DATE:${exclusiveEnd.toISOString().slice(0, 10).replace(/-/g, "")}`;
+  } else {
+    const end = assignment.endsAt ? new Date(assignment.endsAt) : new Date(startDate.getTime() + 60 * 60 * 1000);
+    endValue = `:${calendarTimestamp(end.toISOString())}`;
+  }
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Hope Foundation//Volunteer Portal//EN",
+    "BEGIN:VEVENT",
+    `UID:${assignment.id}@hopefoundation.org`,
+    `DTSTAMP:${calendarTimestamp(new Date().toISOString())}`,
+    `DTSTART${startValue}`,
+    `DTEND${endValue}`,
+    `SUMMARY:${escapeCalendarText(assignment.title)}`,
+    `DESCRIPTION:${escapeCalendarText([assignment.role, assignment.responsibilities].filter(Boolean).join(" — "))}`,
+    ...(assignment.location ? [`LOCATION:${escapeCalendarText(assignment.location)}`] : []),
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ];
+  const url = URL.createObjectURL(new Blob([lines.join("\r\n")], { type: "text/calendar;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${assignment.title.trim().replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "volunteer-assignment"}.ics`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 function MiniApplication({ title, type, status, applied, onClick }: { title: string; type: string; status: string; applied: string; onClick: () => void }) {
   return <button className="mini-application" onClick={onClick}><span className="mini-icon"><Icon name={type === "Event" ? "calendar" : "folder"} /></span><span><strong>{title}</strong><small>{type} · Applied {applied}</small></span><Status tone={toneFor(status)}>{status}</Status><Icon name="chevron" size={16} /></button>;
@@ -12,8 +63,12 @@ export function DashboardPage({ go }: { go: (p: Page) => void }) {
   const stats = me!.stats;
   const profile = me!.profile;
   const profileCompletion = getProfileCompletion(profile);
-  const next = assignments.find((a) => a.group !== "Completed");
+  const upcomingAssignments = assignments
+    .filter((assignment) => assignment.group === "Upcoming")
+    .sort((first, second) => new Date(first.startsAt ?? first.startsOn ?? "").getTime() - new Date(second.startsAt ?? second.startsOn ?? "").getTime());
+  const next = upcomingAssignments[0] ?? assignments.find((assignment) => assignment.group === "Current");
   const nextDate = next?.startsAt ?? next?.startsOn ?? null;
+  const pendingApplication = applications.find((application) => application.status === "Pending" || application.status === "Under review");
   const upcoming = assignments.filter((a) => a.group === "Upcoming").length;
   const calendarItems = [
     ...assignments.filter((assignment) => assignment.group === "Upcoming").map((assignment) => ({
@@ -36,9 +91,11 @@ export function DashboardPage({ go }: { go: (p: Page) => void }) {
     <div className="page">
       <section className="welcome-card">
         <div><span className="welcome-kicker"><Icon name="sparkle" size={16} /> {today}</span><h1>Welcome back, {me!.profile.fullName.split(" ")[0]}</h1><p>Here’s what’s happening in your volunteering journey.</p><Button onClick={() => go("projects")}>Explore opportunities</Button></div>
-        <div className="next-up"><span className="next-label">UP NEXT</span>
-          {next ? <><div className="date-tile"><strong>{fmtDate(nextDate, { day: "numeric" })}</strong><span>{fmtDate(nextDate, { month: "short" }).toUpperCase()}</span></div><div><strong>{next.title}</strong><p>{[fmtTime(next.startsAt), next.location].filter(Boolean).join(" · ") || next.role}</p><button onClick={() => { selectAssignment(next.id); go("assignment-detail"); }}>View assignment <Icon name="arrow" size={15} /></button></div></>
-            : <div><strong>No assignments yet</strong><p>Apply for a project or event to get started.</p></div>}
+        <div className="next-up"><span className="next-label">{next ? "YOUR NEXT ASSIGNMENT" : "YOUR NEXT STEP"}</span>
+          {next ? <><div className="date-tile"><strong>{nextDate ? fmtDate(nextDate, { day: "numeric" }) : "TBD"}</strong><span>{nextDate ? fmtDate(nextDate, { month: "short" }).toUpperCase() : "SCHEDULE"}</span></div><div className="next-up-copy"><strong>{next.title}</strong><p>{[nextDate ? fmtTime(next.startsAt) : "Date not scheduled", next.location, next.role].filter(Boolean).join(" · ")}</p><div className="next-up-actions"><button onClick={() => { selectAssignment(next.id); go("assignment-detail"); }}>View details <Icon name="arrow" size={15} /></button>{nextDate && next.group === "Upcoming" && <button onClick={() => downloadAssignmentCalendar(next)}><Icon name="calendar" size={14} />Add to calendar</button>}</div></div></>
+            : pendingApplication ? <div className="next-up-copy next-up-full"><strong>We’re keeping your application moving</strong><p>{pendingApplication.name} · {pendingApplication.status}</p><button onClick={() => { selectApplication(pendingApplication.id); go("application-detail"); }}>Check application <Icon name="arrow" size={15} /></button></div>
+              : profileCompletion < 100 ? <div className="next-up-copy next-up-full"><strong>Complete your volunteer profile</strong><p>A few details help coordinators find the right fit for you.</p><button onClick={() => go("profile")}>Finish your profile <Icon name="arrow" size={15} /></button></div>
+                : <div className="next-up-copy next-up-full"><strong>No assignments yet</strong><p>Explore opportunities to find your next way to help.</p><button onClick={() => go("projects")}>Browse opportunities <Icon name="arrow" size={15} /></button></div>}
         </div>
       </section>
       <div className="stats-grid">
@@ -95,6 +152,10 @@ export function DashboardPage({ go }: { go: (p: Page) => void }) {
           )) : <p className="dashboard-insight-empty">Completed activities will appear here after attendance is recorded.</p>}
         </section>
       </div>
+      <section className="panel dashboard-milestones">
+        <div className="dashboard-panel-heading"><div><span className="eyebrow">MILESTONES & RECOGNITION</span><h2>Small wins worth celebrating</h2></div><button onClick={() => go("contributions")}>Your full impact story <Icon name="arrow" size={15} /></button></div>
+        <VolunteerMilestones stats={stats} compact />
+      </section>
       <div className="bottom-grid">
         <section className="panel contribution-panel">
           <div><span className="eyebrow">YOUR IMPACT</span><h2>{Math.round(stats.hours * 10) / 10} hours of positive change</h2><p>You’ve contributed to {stats.projects} projects and {stats.events} community events.</p><Button variant="secondary" onClick={() => go("contributions")}>View contributions</Button></div>

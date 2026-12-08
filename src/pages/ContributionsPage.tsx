@@ -1,10 +1,12 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { Icon, PageHeader, StatCard, Status } from "../components/shared"
 
 import { usePortal } from "../components/portal"
 
 import { fmtDate } from "../api"
+import { VolunteerMilestones } from "../components/VolunteerMilestones"
+import VolunteerCertificatePreview from "../components/VolunteerCertificatePreview"
 
 function downloadContributionReport(
   items: ReturnType<typeof usePortal>["contributions"]["items"],
@@ -58,8 +60,43 @@ export function ContributionsPage() {
   const [activityFilter, setActivityFilter] = useState("")
 
   const [opportunityFilter, setOpportunityFilter] = useState("")
+  const [certificate, setCertificate] = useState<{
+    fileName: string
+    url: string
+    previewData: { fullName: string; serviceHours: number; issuedOn: string | null; certificateNumber: string }
+  } | null>(null)
+  const [certificateError, setCertificateError] = useState("")
+  const [certificateLoadingId, setCertificateLoadingId] = useState("")
+  useEffect(() => {
+    const url = certificate?.url
+    return () => { if (url) URL.revokeObjectURL(url) }
+  }, [certificate?.url])
+
+  const openCertificate = async (recognition: NonNullable<typeof contributions.recognitions>[number]) => {
+    if (certificateLoadingId) return
+    setCertificateLoadingId(recognition.id)
+    try {
+      const { createVolunteerCertificate } = await import("../components/volunteerCertificate")
+      const previewData = {
+        fullName: me?.profile.fullName || "Hope Foundation Volunteer",
+        serviceHours: stats?.hours ?? 0,
+        issuedOn: recognition.issuedOn,
+        certificateNumber: recognition.id,
+      }
+      const generated = await createVolunteerCertificate(previewData)
+      const url = URL.createObjectURL(generated.pdf.output("blob"))
+      setCertificate({ fileName: generated.fileName, url, previewData })
+      setCertificateError("")
+    } catch (error) {
+      setCertificateError(error instanceof Error ? error.message : "Could not create your certificate.")
+    } finally {
+      setCertificateLoadingId("")
+    }
+  }
 
   const stats = me?.stats
+  const recognitions = contributions.recognitions ?? []
+  const milestoneStats = stats ?? { hours: 0, days: 0, projects: 0, events: 0, applications: 0, activeApplications: 0, assignments: 0 }
 
   const activities = [...contributions.byKind].sort((a, b) => b.hours - a.hours)
 
@@ -152,6 +189,10 @@ export function ContributionsPage() {
   })
 
   const visibleItems = showAll ? historyItems : historyItems.slice(0, 5)
+  const timelineItems = contributions.items
+    .filter((item) => item.status === "Present" || item.status === "Late")
+    .sort((first, second) => new Date(`${second.date}T00:00:00`).getTime() - new Date(`${first.date}T00:00:00`).getTime())
+    .slice(0, 6)
 
   const activityOptions = [
     ...new Set(contributions.items.map((item) => item.kind)),
@@ -203,6 +244,19 @@ export function ContributionsPage() {
           tone="violet"
         />
       </div>
+      {recognitions.length ? (
+        <section className="panel impact-certificate-banner">
+          <div className="impact-certificate-emblem"><Icon name="file" size={23} /></div>
+          <div><span className="eyebrow">ISSUED BY HOPE FOUNDATION</span><h2>Your certificate is ready to share</h2><p>Preview and download the latest certificate issued by your coordinator.</p></div>
+          <button className="btn btn-primary" disabled={certificateLoadingId !== ""} onClick={() => void openCertificate(recognitions[0])}><Icon name={certificateLoadingId ? "clock" : "file"} size={16} />{certificateLoadingId ? "Preparing…" : "View latest certificate"}</button>
+        </section>
+      ) : (
+        <section className="panel impact-certificate-banner impact-certificate-unavailable">
+          <div className="impact-certificate-emblem"><Icon name="file" size={23} /></div>
+          <div><span className="eyebrow">ISSUED BY HOPE FOUNDATION</span><h2>No certificate has been issued yet</h2><p>Once a coordinator issues a certificate or recognition in the main Hope Foundation app, it will appear here to preview and download.</p></div>
+        </section>
+      )}
+      {certificateError && <p className="form-error" role="alert">{certificateError}</p>}
 
       <div className="contribution-comparisons">
         <article className="contribution-comparison-card">
@@ -414,7 +468,9 @@ export function ContributionsPage() {
         </div>
         <div className="achievement-columns">
           <div>
-            <h3>Hours milestones</h3>
+            <h3>Participation badges</h3>
+            <VolunteerMilestones stats={milestoneStats} />
+            <h3 className="hours-milestones-heading">Hours milestones</h3>
             <div className="milestone-list">
               {[1, 10, 25, 50, 100].map((milestone) => {
                 const earned = earnedMilestones.includes(milestone)
@@ -434,9 +490,9 @@ export function ContributionsPage() {
           </div>
           <div className="recognition-list">
             <h3>Certificates & recognition</h3>
-            {contributions.recognitions?.length ? (
-              contributions.recognitions.map((recognition, index) => (
-                <article key={`${recognition.title}-${index}`}>
+            {recognitions.length ? (
+              recognitions.map((recognition) => (
+                <article key={recognition.id}>
                   <span className="cause-icon">
                     <Icon name="file" />
                   </span>
@@ -449,6 +505,9 @@ export function ContributionsPage() {
                         : ""}
                     </small>
                   </p>
+                  <button className="recognition-certificate-button" disabled={certificateLoadingId !== ""} onClick={() => void openCertificate(recognition)} aria-label={`View and download certificate for ${recognition.title}`}>
+                    {certificateLoadingId === recognition.id ? "Preparing…" : "View / download"} <Icon name={certificateLoadingId === recognition.id ? "clock" : "arrow"} size={14} />
+                  </button>
                 </article>
               ))
             ) : (
@@ -460,7 +519,32 @@ export function ContributionsPage() {
         </div>
       </section>
 
-      <div className="history-heading">
+      <section className="panel impact-timeline">
+        <div className="contribution-section-heading impact-timeline-heading">
+          <div>
+            <span className="eyebrow">VERIFIED VOLUNTEER JOURNEY</span>
+            <h2>Your impact timeline</h2>
+            <p className="chart-caption">A record of the moments you showed up for your community.</p>
+          </div>
+          <a className="timeline-history-link" href="#contribution-history">Full contribution history <Icon name="arrow" size={15} /></a>
+        </div>
+        {timelineItems.length ? (
+          <ol className="impact-timeline-list">
+            {timelineItems.map((item, index) => (
+              <li className="impact-timeline-item" key={`${item.date}-${item.name}-${index}`}>
+                <span className="impact-timeline-marker"><Icon name={item.kind === "Event" ? "calendar" : "check"} size={16} /></span>
+                <time dateTime={item.date}>{fmtDate(item.date, { day: "numeric", month: "short", year: "numeric" })}</time>
+                <span className="impact-timeline-copy"><strong>{item.name}</strong><small>{item.kind} · {item.role} · {Math.round(item.hours * 10) / 10} hours</small></span>
+                <Status tone={item.status === "Late" ? "warning" : "success"}>{item.status}</Status>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="impact-timeline-empty">Your verified project and event attendance will appear here as coordinators record it.</p>
+        )}
+      </section>
+
+      <div className="history-heading" id="contribution-history">
         <div>
           <span className="eyebrow">YOUR IMPACT, IN DETAIL</span>
           <h2>Contribution history</h2>
@@ -577,6 +661,15 @@ export function ContributionsPage() {
           </p>
         )}
       </div>
+      {certificate && (
+        <div className="certificate-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCertificate(null) }}>
+          <section className="certificate-modal" role="dialog" aria-modal="true" aria-labelledby="certificate-modal-title">
+            <header><div><span className="eyebrow">HOPE FOUNDATION</span><h2 id="certificate-modal-title">Volunteer service certificate</h2></div><button className="icon-btn" aria-label="Close certificate preview" onClick={() => setCertificate(null)}><Icon name="x" /></button></header>
+            <div className="certificate-preview-frame"><VolunteerCertificatePreview data={certificate.previewData} /></div>
+            <footer><p>Use the download button to save a PDF copy.</p><div><button className="btn btn-secondary" onClick={() => setCertificate(null)}>Close</button><a className="btn btn-primary" href={certificate.url} download={certificate.fileName}><Icon name="download" size={16} /> Download PDF</a></div></footer>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

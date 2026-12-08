@@ -6,8 +6,11 @@ import { clearNavigationState } from "./components/navigationState";
 import { AuthPage } from "./pages/AuthPage";
 import { AdminModerationPage } from "./pages/AdminModerationPage";
 import { ApiError, api, type AuthUser } from "./api";
+import { FeedbackPage } from "./pages/FeedbackPage";
+import { CoordinatorPage } from "./pages/CoordinatorPage";
 
 const PORTAL_ROLES = ["Member", "Volunteer"];
+const COORDINATOR_ROLES = ["Admin", "Project Manager", "Staff"];
 const MODERATION_ROLE = "Admin";
 
 export default function App() {
@@ -15,11 +18,16 @@ export default function App() {
   const [checking, setChecking] = useState(true);
   const [sessionError, setSessionError] = useState("");
   const [accessNotice, setAccessNotice] = useState("");
+  const [coordinatorMode, setCoordinatorMode] = useState(false);
+  const publicFeedback = window.location.hash.startsWith("#feedback=");
+
+  if (publicFeedback) return <FeedbackPage />;
 
   const logout = useCallback(() => {
     void api.logout().catch(() => undefined);
     ["volunteer-portal-demo-v1", "volunteer-portal-read-notifications"].forEach((k) => window.localStorage.removeItem(k));
     clearNavigationState();
+    setCoordinatorMode(false);
     setUser(null);
   }, []);
 
@@ -28,7 +36,7 @@ export default function App() {
     setSessionError("");
     try {
       const response = await api.me();
-      if (!PORTAL_ROLES.includes(response.user.role) && response.user.role !== MODERATION_ROLE) {
+      if (!PORTAL_ROLES.includes(response.user.role) && !COORDINATOR_ROLES.includes(response.user.role)) {
         logout();
         setAccessNotice("This portal is for volunteers. Please use the main Hope Foundation system.");
         return;
@@ -49,14 +57,19 @@ export default function App() {
 
   const login = async (email: string, password: string) => {
     const r = await api.login(email, password);
-    if (!PORTAL_ROLES.includes(r.user.role) && r.user.role !== MODERATION_ROLE) { await api.logout().catch(() => undefined); throw new Error("This portal is for volunteers. Please use the main Hope Foundation system."); }
+    if (!PORTAL_ROLES.includes(r.user.role) && !COORDINATOR_ROLES.includes(r.user.role)) { await api.logout().catch(() => undefined); throw new Error("This portal is for volunteers and coordinators. Please use the main Hope Foundation system."); }
     setSessionError("");
     setAccessNotice("");
     setUser(r.user);
   };
   const register = async (fullName: string, email: string, password: string, extra: { phone: string; location: string }) => {
     const r = await api.register(fullName, email, password);
-    await api.updateProfile({ phone: extra.phone, location: extra.location }).catch(() => undefined);
+    try {
+      await api.updateProfile({ phone: extra.phone, location: extra.location });
+    } catch (error) {
+      const detail = error instanceof Error ? ` ${error.message}` : "";
+      throw new Error(`Your account was created, but your phone and location could not be saved. Sign in and add them from My Profile.${detail}`);
+    }
     setSessionError("");
     setAccessNotice("");
     setUser(r.user);
@@ -73,7 +86,11 @@ export default function App() {
   return (
     <DemoStoreProvider>
       {user?.role === MODERATION_ROLE
-        ? <AdminModerationPage logout={logout} />
+        ? coordinatorMode
+          ? <CoordinatorPage logout={logout} onOpenModeration={() => setCoordinatorMode(false)} />
+          : <AdminModerationPage logout={logout} onOpenCoordinator={() => setCoordinatorMode(true)} />
+        : user && COORDINATOR_ROLES.includes(user.role)
+          ? <CoordinatorPage logout={logout} />
         : user ? <PortalProvider logout={logout}><AppShell logout={logout} /></PortalProvider> : <AuthPage onLogin={login} onRegister={register} notice={accessNotice} />}
     </DemoStoreProvider>
   );
